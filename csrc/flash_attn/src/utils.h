@@ -232,7 +232,12 @@ __forceinline__ __device__ auto convert_type(Tensor<Engine, Layout> const &tenso
     cutlass::NumericArrayConverter<To_type, From_type, numel> convert_op;
     // HACK: this requires tensor to be "contiguous"
     auto frag = convert_op(*reinterpret_cast<const cutlass::Array<From_type, numel> *>(tensor.data()));
-    return make_tensor(make_rmem_ptr<To_type>(&frag), tensor.layout());
+    Tensor out = make_tensor<To_type>(tensor.layout());
+    #pragma unroll
+    for (int i = 0; i < numel; ++i) {
+        out.data()[i] = frag[i];
+    }
+    return out;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -263,12 +268,12 @@ __forceinline__ __device__ auto convert_type_relu(Tensor<Engine, Layout> const &
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     // HACK: this requires tensor to be "contiguous"
     Tensor tensor_float2 = recast<float2>(tensor);
-    Tensor out_uint32 = make_tensor<uint32_t>(tensor_float2.layout());
+    Tensor out = make_tensor<To_type>(tensor.layout());
+    Tensor out_uint32 = recast<uint32_t>(out);
     #pragma unroll
     for (int i = 0; i < size(out_uint32); ++i) {
         out_uint32(i) = convert_relu2<To_type>(tensor_float2(i));
     }
-    Tensor out = make_tensor(make_rmem_ptr<To_type>(out_uint32.data()), tensor.layout());
 #else
     Tensor out = FLASH_NAMESPACE::convert_type<To_type>(tensor);
     FLASH_NAMESPACE::relu_(out);
